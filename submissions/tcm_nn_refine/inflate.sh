@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # tcm_nn_refine inflate -- compile the integer TCM coder (with the refine stage), decode the token
-# stream with the online-trained CNN (row by row, through the bridge.h C API), render #157's frames.
+# stream with the online-trained CNN (row by row, through the bridge.h C API), render the frames
+# with #157's renderer and warp, driven by the archive's carrier.
 #
 #   bash inflate.sh <archive.zip | archive_dir | payload_file> <out_dir> [video_names]
 #
 # Produces <out_dir>/0.raw (1200 x 874 x 1164 x 3 headerless uint8 RGB).
 # env: CC (default cc), PYTHON (default: python3 or python, whichever has numpy + torch),
 #      TCM_BUILD_DIR, FZ_DEVICE (cuda | cpu; default: cuda when available),
-#      FZ_BATCH (leave at 8 for #157-identical frames).
+#      FZ_BATCH (leave at 8, the batch size the frames were tuned and measured with).
 set -euo pipefail
 
 if [ "$#" -lt 2 ]; then

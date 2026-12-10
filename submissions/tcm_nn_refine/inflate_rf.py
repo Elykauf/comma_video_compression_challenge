@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tcm_nn_refine inflate: archive -> token maps (TCM + online integer CNN + refine stage) -> #157 render
--> <out_dir>/0.raw.
+tcm_nn_refine inflate: archive -> token maps (TCM + online integer CNN + refine stage) -> render
+(#157's renderer and warp, driven by the archive's carrier) -> <out_dir>/0.raw.
 
 cuda: PR #158's decode loop and overlapped render worker, unchanged
       (e21_codec.decode_stream + inflate_e21.RenderWorker).
@@ -14,7 +14,7 @@ or not (PR #158's archive); both decode here.
 
 usage: inflate_rf.py <archive.zip | archive_dir | payload_file> <out_dir>
 env:   TCM_LIB (compiled tcm_row), FZ_DEVICE (cuda | cpu; default: cuda when available),
-       FZ_BATCH (8; other values no longer reproduce #157's frames), E21_LOG, E21_RENDER_OVERLAP (1)
+       FZ_BATCH (8; other values do not reproduce the measured frames), E21_LOG, E21_RENDER_OVERLAP (1)
 """
 from __future__ import annotations
 
