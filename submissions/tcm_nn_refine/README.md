@@ -67,17 +67,38 @@ refine stage, and repacks them with the renderer and carrier sections of the sou
 can be PR #158's archive.zip, an archive made by this directory, or the F1 fusion archive that
 #158's own compress.sh starts from. Uses CUDA when available, otherwise the CPU port, which takes
 hours per pass. `FRAMES=<n>` codes only the first n maps for a quick, unscorable end-to-end test.
+On a Colab T4 the full script takes about 38 minutes (decode 926 s, then the encode). The zip
+member it writes carries the current time, so two outputs with the same payload are not
+byte-identical zip files.
 
-## expected score
+## score
 
-0.0873 on the official `linux-nvidia-t4` evaluation, against 0.0883 for #158. The distortion
-terms are #158's (SegNet 0.00011876, PoseNet 0.00000008, together 0.012770) because the frames
-come from the same token maps through the same code; the rate term drops by 1,477 B:
+0.0873, against 0.0883 for #158. Measured on a Colab T4 with a replica of the official `eval`
+workflow, i.e. the steps of `.github/workflows/eval.yml` in the same order: checkout, `curl -L`
+of archive.zip into this directory, git-lfs, `uv sync --group cu128`, ffmpeg, and then
+`uv run --group cu128 bash evaluate.sh --device cuda --submission-dir ./submissions/tcm_nn_refine`.
+The run used commit `fdbf12c`; the commits after it only edit this README. Its report.txt:
 
-    0.012770 + 25 * 111,949 / 37,545,489 = 0.08731
+    === Evaluation results over 600 samples ===
+      Average PoseNet Distortion: 0.00000008
+      Average SegNet Distortion: 0.00011876
+      Submission file size: 111,949 bytes
+      Original uncompressed size: 37,545,489 bytes
+      Compression Rate: 0.00298169
+      Final score: 100*segnet_dist + √(10*posenet_dist) + 25*rate = 0.09
 
-This number is derived, not measured: the submission has not been run on a T4. A CPU evaluation
-does not give it, for this archive or for #158's (see "local evaluation").
+`evaluate.py` prints two decimals. The three terms are 0.011876 + 0.000894 + 0.074542 = 0.0873.
+
+The distortion terms are the ones the official evaluation printed for #158 (SegNet 0.00011876,
+PoseNet 0.00000008), as they have to be: the token maps are the same, and the rendered 0.raw has
+sha256 `e9da9807...b5ff`, which is the hash #158's README gives (as `e9da9807...`) for its own
+Colab T4 runs. The whole difference to #158 is the rate term, 1,477 B:
+
+    25 * 1,477 / 37,545,489 = 0.00098
+
+A Colab T4 is not the official `linux-nvidia-t4` runner. #158 was measured the same way before
+it was submitted, and its official evaluation then printed the same two distortion values. A CPU
+evaluation does not give this score, for this archive or for #158's (see "local evaluation").
 
 ## what was checked, and what was not
 
@@ -104,19 +125,29 @@ Checked on an Apple M4 Pro (macOS, arm64, no CUDA):
 - `compress.sh` end to end from PR #158's archive.zip with `FRAMES=3` on the CPU path: its token
   stream equals the command-line encode of the same 3 maps and decodes back to them.
 
+Checked on a Colab T4 (Tesla T4, 2 vCPU Xeon at 2.0 GHz with AVX2, Ubuntu 24.04, gcc 13.3,
+Python 3.11.18, torch 2.9.0+cu128, DALI 1.52.0), at commit `fdbf12c`:
+
+- The replica of the official `eval` workflow described in "score", from a fresh checkout.
+  inflate.sh built `tcm_row.c` with gcc (`-O3 -march=x86-64-v3`), decoded the 600 token maps on
+  the CUDA path (sha256 as expected) and rendered 0.raw (sha256 `e9da9807...b5ff`); evaluate.py
+  then wrote the report quoted there. The archive was the one `curl -L` fetched from the release
+  link given in the pull request, 111,949 B with sha256 `87ce5d40...926d`.
+- `compress.sh` on the CUDA path, with that archive.zip as the source. It decoded the 600 token
+  maps (sha256 as expected), coded them again and repacked them. The new archive has the same
+  111,949 B, and its stored member is byte-identical to the one in archive.zip (sha256
+  `4c60fa30...140c`); the two zip files differ only in the six bytes that hold the member's
+  modification time. So the token stream in archive.zip, which was encoded on the Mac, is also
+  what a T4 encodes.
+
 Not checked:
 
-- The CUDA path of inflate.sh and compress.sh (no GPU here). It is #158's code; the only
-  differences are the container flag and the refine stage inside the C coder. The CPU port drives
-  the C coder with the same calls in the same order as the CUDA loop, and the stage takes no new
-  input from Python: it reads the row of CNN probabilities that #158's coder already reads in
-  full for every pixel, plus a copy of the previous row that the C coder keeps itself.
-- A gcc / Linux build of `tcm_row.c`. It was compiled with Apple clang only (arm64 and
-  x86-64-v3). The added code is ISO C11 plus standard AVX2 intrinsics, written like the AVX2
-  code the file already had; with `-Wall -Wextra -Wpedantic`, clang reports nothing for this file
-  that it does not also report for #158's.
+- The official `linux-nvidia-t4` runner itself. The Colab runtime has the same GPU model and,
+  through `uv sync --group cu128`, the same torch and DALI versions, but it is another machine.
 - A full run of the plain-torch CPU port (about 7 hours). It was compared on 3 maps only.
-- compress.sh starting from the F1 fusion archive.
+- compress.sh on the CUDA path from any other source (PR #158's archive.zip was only used on the
+  CPU path, with `FRAMES=3`), and compress.sh starting from the F1 fusion archive on either
+  path.
 
 ## local evaluation
 
@@ -133,12 +164,12 @@ kernels described above:
 | score | 0.1396 (CPU evaluation, not the official number) |
 | time | inflate.sh 62.2 min (token decode 3,528 s, render 201 s), evaluate.sh 71.6 min |
 
-This is far from the 0.0873 expected on a T4, and the reason is not the token coder. Two things
+This is far from the 0.0873 measured on a T4, and the reason is not the token coder. Two things
 differ from the official evaluation, and this run cannot separate them:
 
 - The frames. The render path inherited from #157 is floating point, and on the CPU it does not
-  produce the frames a T4 produces: 0.raw has sha256 `2d7dceea...e75b` here, while #158's README
-  reports `e9da9807...` for its Colab T4 runs.
+  produce the frames a T4 produces: 0.raw has sha256 `2d7dceea...e75b` here and
+  `e9da9807...b5ff` on the Colab T4.
 - The evaluator. `evaluate.py --device cpu` decodes the ground truth with PyAV instead of DALI
   and runs SegNet and PoseNet on the CPU.
 
@@ -147,15 +178,20 @@ to the same 600 maps, and its renderer and carrier sections, rendered here from 
 a 0.raw with the same sha256 (`2d7dceea...e75b`). The evaluator therefore sees the same frames,
 the distortion terms are the same, and with 1,477 more bytes its score is 0.1406.
 
-So the run shows that this directory works end to end through `evaluate.sh` and decodes the
-right token maps. It says nothing new about the official score, which still rests on the argument
-in "expected score".
+So this run shows that the directory works end to end through `evaluate.sh` on a machine without
+a GPU and decodes the right token maps. It says nothing about the score; the T4 run in "score"
+does.
 
 ## timing
 
-The stage makes the C coder about 1.5x slower (1.46x for the AVX2 build under Rosetta, 1.64x on
-arm64, 150 maps). #158's official run took 955 s for the whole job, 745 s of it in inflate.sh.
-Scaled from those numbers, the stage should add roughly two to three minutes, which leaves the
-job around 18 to 19 minutes of the 30-minute limit. Even if all 745 s of inflate.sh were C coder
-time, the same factors would put the job at no more than about 1,430 s. This is an estimate, not
-a measurement.
+The Colab T4 run in "score" (2 vCPU Xeon at 2.0 GHz) took 137 s for the environment setup and
+1,199 s for `evaluate.sh`, together 1,336 s of the 1,800 s limit. inflate.sh was 1,137 s of
+that: 1,124 s for the token decode, with the render overlapped and finishing 0.7 s after it.
+Inside the decode loop the C coder accounts for 572 s, the row-wise GPU inference for 213 s, and
+the loop waited 18 s in total for CNN training steps.
+
+#158's README reports 1,054 s for `evaluate.sh` on the same kind of Colab runtime, so the refine
+stage costs about 145 s there. The official runner is faster than Colab: #158's official run
+took 955 s for the whole job, 745 s of it in inflate.sh, against 996 s for inflate.sh on Colab.
+Scaled the same way, this submission should need about 18 minutes there. That last number is
+an estimate; the Colab numbers are measurements.
