@@ -1,0 +1,24 @@
+NOTICE AND ATTRIBUTION
+
+This submission is PR #158 "tcm_online_nn" with one more modelling stage in front of the
+arithmetic coder of the token stream. Nothing in the frame-reconstruction path is new, and the
+decoded token maps and frames are the ones #158 / #157 produce.
+
+PR #158 "tcm_online_nn" (wzqvip) - the online-trained integer CNN, its deterministic training
+  path and the CPU/GPU co-decoding driver, used unchanged: e21_codec.py, e21_format.py, nn_fast.py,
+  nn_int.py, nn_row.py, int_master.py, inflate_e21.py, driver_cp3.py, bridge.h, encoder_params.txt,
+  tcm_row/nn_int_tables.h, tcm_row/tcm1_tables.h. tcm_row/tcm_row.c is #158's file plus the refine
+  stage (the block headed "refine stage" and the few lines that feed and call it).
+PR #157 "darskkaa_dz" (darskkaa) - via #158, byte-identical sections in archive.zip: the renderer
+  (12,141 B) and the pose carrier (4,248 B); the 600 semantic token maps (sha256 bb4e302a...ac40);
+  dz_render/dz_dither/dz_motion/dz_bitcoder and the render loop.
+PR #156 "tcm_ctxmix" (Jenil133, MIT) - the TCM context-mixing coder that tcm_row.c implements.
+Lineage credits carried by #158/#157/#156: #151, #152, #153, #150, #148, #146, #141, #140, #135, #133, #130.
+
+New in this submission: the refine stage in tcm_row/tcm_row.c (a second, small set of adaptive
+integer mixers that combines the TCM model's own intermediate predictions with features of the CNN
+output, seen only by the arithmetic coder), one container flag for it (rf_format.py), a CPU port
+of the codec loop for machines without CUDA (cpu_codec.py), and the launch scripts (inflate.sh,
+inflate_rf.py, compress.sh).
+
+License: MIT. Vendored files retain their original notices.
