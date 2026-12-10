@@ -32,6 +32,10 @@ import e21_codec as C       # noqa: E402
 import inflate_e21 as L     # noqa: E402  (RenderWorker)
 import rf_format            # noqa: E402
 
+# section sizes: #157's sections as shipped in #158, and this directory's re-coded renderer / re-tuned carrier
+RENDERER_SIZES = (D.EXPECT_RENDERER, 11971)
+CARRIER_SIZES = (D.EXPECT_CARRIER, 3909)
+
 
 def main(argv):
     if len(argv) < 3:
@@ -40,7 +44,7 @@ def main(argv):
     out_dir.mkdir(parents=True, exist_ok=True)
     t_all = time.time()
     parts = rf_format.unpack(D.read_payload(argv[1]))
-    assert len(parts['renderer']) == D.EXPECT_RENDERER and len(parts['carrier']) == D.EXPECT_CARRIER
+    assert len(parts['renderer']) in RENDERER_SIZES and len(parts['carrier']) in CARRIER_SIZES, 'unexpected section size'
     if not parts['flags'] & rf_format.FLAG_NN:
         raise SystemExit('plain-TCM token stream (F1 fusion archive): not an online-CNN archive')
     # the refine stage is part of the stream format; tcm_row reads the switch when a stream is opened

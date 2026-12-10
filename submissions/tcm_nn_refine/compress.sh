@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Compression (optional). Rebuilds archive.zip from an existing archive of the same family; the
-# renderer and carrier sections (#157's) are copied, only the token stream is coded again:
+# Compression (optional). Rebuilds archive.zip from an existing archive of the same family. Lossless
+# with respect to the source: its token maps, renderer weights and carrier are kept, so the frames
+# stay the source's frames.
 #   1. decode the 600 token maps from the source archive (#157's maps, sha256 bb4e302afd794a98...);
 #   2. encode them with TCM + the online-trained CNN + the refine stage;
-#   3. repack.
+#   3. repack: the carrier section is copied, the renderer section is copied or, if it still uses
+#      #157's weight coding, re-coded with the smaller one (recode_renderer.py, same weights).
+# The carrier of this directory's archive.zip (re-tuned knobs, three per-pair patches) does not come
+# from this script; see "the carrier" in README.md and tune/.
 # The source can be
 #   - PR #158's archive.zip (tcm_online_nn, 113,426 B) or an archive made by this directory:
 #     step 1 runs the online-CNN decoder;
@@ -82,4 +86,5 @@ fi
 
 # 3. repack
 "$PY" "$HERE/rf_format.py" build "$SRC" "$WORK/enc.tcm" "$OUT"
+"$PY" "$HERE/recode_renderer.py" "$OUT" "$OUT"
 echo "[compress] wrote $OUT" >&2

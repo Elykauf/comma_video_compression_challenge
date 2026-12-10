@@ -2,7 +2,7 @@ import struct
 import numpy as np
 import torch
 from torch.nn import functional as F
-from dz_bitcoder import Decoder, Models, put_int
+from dz_bitcoder import Decoder, Models, put_int, put_uint
 EH, EW = (384, 512)
 FX, CX, V0 = (400.0, 256.0, 174.0)
 UNIT = 20.0
@@ -54,11 +54,32 @@ def target(A, hood, top, tz, flow, passes=1):
     s = F.grid_sample(soften(A, passes), grid, mode='bilinear', padding_mode='border', align_corners=False)
     return hood * A + (1.0 - hood) * s
 
+QH, QW = (3, 4)
+PH, PW = (6, 8)
+NE = 2 * QH * QW
+NP = NE + PH * PW
+
 def slave(seen, tok, x):
+    """x: one row per pair, the knobs and optionally a patch (a coarse flow grid in pixels, then a coarse
+    luma grid in grey levels); rows whose patch is all zero are rendered exactly as without one"""
     hood, top = hood_of(tok)
-    return target(seen, hood, top, x[:, 0], layer_flow(road_mask(tok), x))
+    flow = layer_flow(road_mask(tok), x)
+    K = len(KNOBS)
+    on = x[:, K:].abs().sum(1) > 0
+    if on.any():
+        grid = F.interpolate(x[on, K:K + NE].reshape(-1, 2, QH, QW), size=(EH, EW), mode='bilinear', align_corners=True)
+        flow[on] = flow[on] + grid.permute(0, 2, 3, 1)
+    out = target(seen, hood, top, x[:, 0], flow)
+    if on.any():
+        grid = F.interpolate(x[on, K + NE:].reshape(-1, 1, PH, PW), size=(EH, EW), mode='bilinear', align_corners=True)
+        out[on] = out[on] + (1.0 - hood[on]) * grid
+    return out
 RHO_NUM = (0, 1, 2, 3, 4)
 HEAD = struct.Struct('<Hff')
+PER_KNOB = 32768
+PATCH = 16384
+STEP_ONE = 16
+FLOW_ONE, LUMA_ONE = (64, 8)
 
 def _knob_pass(coder, models, q, rho, encode):
     N, K = q.shape
@@ -70,13 +91,54 @@ def _knob_pass(coder, models, q, rho, encode):
             else:
                 q[t, k] = pred + put_int(coder, models, ('k', k), 0, False)
 
+def _flag(coder, models, ctx, value, encode):
+    if encode:
+        coder.encode(models[ctx], value)
+        return value
+    return coder.decode(models[ctx])
+
+def _patch_pass(coder, models, p, encode):
+    """patched pairs in increasing order: the gap to the previous one, then per group (flow grid, luma grid)
+    a flag and, when it is set, the group's values"""
+    rows = np.flatnonzero(p.any(1)) if encode else ()
+    t = -1
+    for i in range(put_uint(coder, models, ('pn',), len(rows), encode)):
+        t += 1 + put_uint(coder, models, ('pt',), int(rows[i]) - t - 1 if encode else 0, encode)
+        for g, (a, b) in enumerate(((0, NE), (NE, NP))):
+            if _flag(coder, models, ('pg', g), int(p[t, a:b].any()), encode):
+                for j in range(a, b):
+                    p[t, j] = put_int(coder, models, ('pv', g), int(p[t, j]), encode)
+
 def decode_blob(blob):
+    """header: pair count, tz step, step; one predictor byte per knob; when PER_KNOB is set in the pair count,
+    one step multiplier per knob in units of 1/STEP_ONE (the knob's step is the header step times that); when
+    PATCH is set, the flow and luma patch steps in units of 1/FLOW_ONE pixel and 1/LUMA_ONE grey level, and
+    the patches follow the knobs in the coded stream (the rows then carry NP patch columns after the knobs)"""
     N, tz_step, step = HEAD.unpack_from(blob)
     K = len(KNOBS)
-    rho = list(blob[HEAD.size:HEAD.size + K])
+    pos = HEAD.size
+    rho = list(blob[pos:pos + K])
+    pos += K
+    mult = [STEP_ONE] * K
+    if N & PER_KNOB:
+        mult = list(blob[pos:pos + K])
+        pos += K
+    psteps = None
+    if N & PATCH:
+        psteps = (np.float32(blob[pos] / FLOW_ONE), np.float32(blob[pos + 1] / LUMA_ONE))
+        pos += 2
+    N &= PATCH - 1
     q = np.zeros((N, K), dtype=np.int64)
-    _knob_pass(Decoder(blob[HEAD.size + K:]), Models(), q, rho, False)
+    coder, models = (Decoder(blob[pos:]), Models())
+    _knob_pass(coder, models, q, rho, False)
     x = q.astype(np.float32)
-    x[:, 0] *= np.float32(tz_step)
-    x[:, 1:] *= np.float32(step)
+    for k in range(K):
+        x[:, k] *= np.float32(step if k else tz_step) * np.float32(mult[k] / STEP_ONE)
+    if psteps is not None:
+        p = np.zeros((N, NP), dtype=np.int64)
+        _patch_pass(coder, models, p, False)
+        p = p.astype(np.float32)
+        p[:, :NE] *= psteps[0]
+        p[:, NE:] *= psteps[1]
+        x = np.concatenate([x, p], 1)
     return x
