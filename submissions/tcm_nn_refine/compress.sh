@@ -6,8 +6,9 @@
 #   2. encode them with TCM + the online-trained CNN + the refine stage;
 #   3. repack: the carrier section is copied, the renderer section is copied or, if it still uses
 #      #157's weight coding, re-coded with the smaller one (recode_renderer.py, same weights).
-# The carrier of this directory's archive.zip (re-tuned knobs, three per-pair patches) does not come
-# from this script; see "the carrier" in README.md and tune/.
+# Two sections of this directory's archive.zip do not come from this script: the renderer weights
+# (fine-tuned) and the carrier (re-tuned knobs, per-pair patches). See "the renderer fine-tune" and
+# "the carrier" in README.md, and tune/.
 # The source can be
 #   - PR #158's archive.zip (tcm_online_nn, 113,426 B) or an archive made by this directory:
 #     step 1 runs the online-CNN decoder;

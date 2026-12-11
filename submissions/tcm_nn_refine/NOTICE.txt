@@ -1,20 +1,22 @@
 NOTICE AND ATTRIBUTION
 
-This submission is PR #158 "tcm_online_nn" with three changes: one more modelling stage in front
-of the arithmetic coder of the token stream, a smaller coding of the renderer's weights, and a
-re-tuned pose carrier. The decoded token maps, the renderer network and the second frame of every
-pair come out as in #158 / #157. The first frame of every pair, which the carrier makes, is new.
+This submission is PR #158 "tcm_online_nn" with four changes: one more modelling stage in front
+of the arithmetic coder of the token stream, a smaller coding of the renderer's weights, a
+fine-tune of those weights against the evaluator's SegNet, and a re-tuned pose carrier. The
+decoded token maps come out as in #158 / #157. The renderer is #157's network with fine-tuned
+weights, so both frames of every pair are new.
 
 PR #158 "tcm_online_nn" (wzqvip) - the online-trained integer CNN, its deterministic training
   path and the CPU/GPU co-decoding driver, used unchanged: e21_codec.py, e21_format.py, nn_fast.py,
   nn_int.py, nn_row.py, int_master.py, inflate_e21.py, driver_cp3.py, bridge.h, encoder_params.txt,
   tcm_row/nn_int_tables.h, tcm_row/tcm1_tables.h. tcm_row/tcm_row.c is #158's file plus the refine
   stage (the block headed "refine stage" and the few lines that feed and call it).
-PR #157 "darskkaa_dz" (darskkaa) - via #158: the renderer network (its 22,083 quantised weights,
-  stored here in 11,971 B instead of 12,141 B); the 600 semantic token maps (sha256
-  bb4e302a...ac40); the design of the pose carrier and the values its re-tuning started from; the
-  render loop; dz_dither.py and dz_bitcoder.py, unchanged; dz_render.py and dz_motion.py, which
-  are #157's files plus the additions listed below.
+PR #157 "darskkaa_dz" (darskkaa) - via #158: the renderer network and the 22,083 quantised
+  weights its fine-tune started from (4,508 of them are changed here, by one or two quantisation
+  steps); the 600 semantic token maps (sha256 bb4e302a...ac40); the design of the pose carrier
+  and the values its re-tuning started from; the render loop; dz_dither.py and dz_bitcoder.py,
+  unchanged; dz_render.py and dz_motion.py, which are #157's files plus the additions listed
+  below.
 PR #156 "tcm_ctxmix" (Jenil133, MIT) - the TCM context-mixing coder that tcm_row.c implements.
 Lineage credits carried by #158/#157/#156: #151, #152, #153, #150, #148, #146, #141, #140, #135, #133, #130.
 
@@ -24,9 +26,10 @@ New in this submission:
   only by the arithmetic coder), and one container flag for it (rf_format.py);
 - in dz_render.py, a second coder for the renderer's weights (GAUSS to _gauss_pass, and the
   switch in decode), and recode_renderer.py, which converts a renderer section to it;
+- the fine-tuned renderer weights in archive.zip, and the script that made them (tune/qat.py);
 - in dz_motion.py, per-knob step multipliers and per-pair patches for the carrier (the patch
   grids in slave, the header flags, _patch_pass, and the reading of both in decode_blob); the
-  carrier section of archive.zip; and the scripts that tuned it (tune/);
+  carrier section of archive.zip; and the scripts that tuned it (the other files in tune/);
 - a CPU port of the codec loop for machines without CUDA (cpu_codec.py), and the launch scripts
   (inflate.sh, inflate_rf.py, compress.sh).
 
