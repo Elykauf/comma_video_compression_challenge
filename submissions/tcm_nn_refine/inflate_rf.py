@@ -32,9 +32,16 @@ import e21_codec as C       # noqa: E402
 import inflate_e21 as L     # noqa: E402  (RenderWorker)
 import rf_format            # noqa: E402
 
-# section sizes: #157's sections as shipped in #158, and this directory's re-coded renderer / re-tuned carrier
-RENDERER_SIZES = (D.EXPECT_RENDERER, 11971)
-CARRIER_SIZES = (D.EXPECT_CARRIER, 3909)
+KNOBS, PATCH = len(D.dz_motion.KNOBS), D.dz_motion.NP
+
+
+def check_carrier(blob):
+    """The carrier must decode to one row per frame pair: the 9 knobs, or the 9 knobs and the 72
+    patch values when the carrier has patches.  Section sizes are not checked: every tuned renderer
+    and carrier has its own (#157's sections, as shipped in #158, are 12,141 and 4,248 B)."""
+    shape = D.dz_motion.decode_blob(blob).shape
+    if shape not in ((D.N, KNOBS), (D.N, KNOBS + PATCH)):
+        raise SystemExit(f'carrier decodes to {shape}: not {D.N} rows of {KNOBS} or {KNOBS + PATCH} values')
 
 
 def main(argv):
@@ -44,7 +51,7 @@ def main(argv):
     out_dir.mkdir(parents=True, exist_ok=True)
     t_all = time.time()
     parts = rf_format.unpack(D.read_payload(argv[1]))
-    assert len(parts['renderer']) in RENDERER_SIZES and len(parts['carrier']) in CARRIER_SIZES, 'unexpected section size'
+    check_carrier(parts['carrier'])
     if not parts['flags'] & rf_format.FLAG_NN:
         raise SystemExit('plain-TCM token stream (F1 fusion archive): not an online-CNN archive')
     # the refine stage is part of the stream format; tcm_row reads the switch when a stream is opened

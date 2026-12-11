@@ -1,11 +1,15 @@
 """Sequential rate-aware carrier tuning over all pairs, restartable.
 
 usage: rt4.py out_prefix [key=value ...]
-  n=600 start=0 lam=2.0e8 mult=16,8,16,32,16,16,32,32,32 pol=oF,zF,zM,oM gt=path final=1 fresh=0
+  n=600 start=0 lam=2.0e8 mult=16,8,16,32,16,16,32,32,32 pol=oF,zF,zM,oM gt=path final=1 fresh=0 pre=0
 
 per pair: candidates = start ('o' old solution on the new lattice, 'z' old solution with the adjusters continued
 to zero) x box ('F' all 8 coarse knobs R=2, 'M' the 5 main knobs R=3 with the adjusters frozen); the candidate of
 least  lam * exact pose distortion + carrier bits (adaptive model state)  is kept.
+pre=1 (for a renderer other than the one the old carrier was made for): the old solution is first moved back onto
+the zero-residual manifold of the new renderer before the boxes are laid: tz, then up to eight rounds of Newton
+and tz, the first three over the five main knobs and the rest over all eight, until the mean squared residual of
+the five other pose outputs is below 1e-9.
 the state is checkpointed after every batch of 8 pairs (out_prefix.npz)."""
 import base64
 import os
@@ -24,7 +28,7 @@ from dz_bitcoder import Models, put_int
 
 out = sys.argv[1]
 opt = dict(n='600', start='0', lam='2.0e8', mult='16,8,16,32,16,16,32,32,32', pol='oF,zF,zM,oM', gt='', final='1',
-           fresh='0')
+           fresh='0', pre='0')
 for a in sys.argv[2:]:
     k, v = a.split('=', 1)
     assert k in opt, k
@@ -105,14 +109,24 @@ for a in range(start + done, start + n, 8):
         pred = np.array([(rho[k] * (int(ynew[j - 1, k]) if j else 0)) >> 2 for k in range(9)], dtype=np.int64)
         pe = R2.PairEval(pose, seen[i], master[i], tk[i], GP[t])
         xo = q[t] * conv
-        st = dict(o=np.rint(xo).astype(np.int64))
         note = ''
+        if opt['pre'] == '1':
+            r0 = pe.fast(xo[None])[0]
+            x, r, slope = R2.tz_fix(pe, xo)
+            for turn in range(1, 9):
+                x, r, d, _ = R2.newton_c(pe, x, iters=8, cols=R2.COARSE if turn < 4 else (1, 2, 3, 4, 5, 6, 7, 8))
+                x, r, slope = R2.tz_fix(pe, x, r, slope)
+                if (r[1:] ** 2).mean() < 1e-9:
+                    break
+            note = ' pre %.0e>%.0e/%.0f/%d' % ((r0 * r0).mean(), (r * r).mean(), np.abs(x - xo)[1:].max(), turn)
+            xo = x
+        st = dict(o=np.rint(xo).astype(np.int64))
         if any(p[0] == 'z' for p in pol) and q[t, 6:].any():
             x, zd, tr, full = R2.zero_adjusters(pe, xo, da=da)
             yz = np.rint(x).astype(np.int64)
             if not np.array_equal(yz[6:], st['o'][6:]):
                 st['z'] = yz
-            note = ' z%s%d/%.0e' % ('F' if full else 'p', len(tr), zd)
+            note += ' z%s%d/%.0e' % ('F' if full else 'p', len(tr), zd)
         cands = []
         seen_keys = set()
         for p in pol:
