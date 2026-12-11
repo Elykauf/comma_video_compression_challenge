@@ -338,9 +338,10 @@ of archive.zip into this directory, git-lfs, `uv sync --group cu128`, ffmpeg, an
 The replica was run twice, each time from a fresh clone at commit `cf6981c`. The commits after
 it change texts only (this README, NOTICE.txt, a comment in compress.sh). One step was not the
 workflow's: archive.zip had not been published yet, so `curl -L` read it from a local file
-(111,482 B, sha256 `d08889d9...1de8`) and not from a release link. The two runs gave the same
-0.raw and the same report.txt, apart from the name of the clone's directory in two lines of the
-report's header. The result lines of the report:
+(111,482 B, sha256 `d08889d9...1de8`) and not from a release link. The file published since
+is that file ("what was checked"). The two runs gave the same 0.raw and the same report.txt,
+apart from the name of the clone's directory in two lines of the report's header. The result
+lines of the report:
 
     === Evaluation results over 600 samples ===
       Average PoseNet Distortion: 0.00000004
@@ -487,6 +488,8 @@ On the Mac:
   on the Mac: same file (sha256 `d08889d9...1de8`). The two sections did not travel as files. They
   were printed on Colab as text, the renderer as a list of the changed integers and the carrier
   as base64, and rebuilt on the Mac; the equal sha256 of the two archives covers both.
+- archive.zip was published as a release asset after the two replica runs. `curl -L` of its
+  link returns 111,482 B with that sha256. No replica has been run from the link.
 - The renderer section in archive.zip against #157's, both through the decoder: same network
   dimensions, same 28 steps, 4,508 of the 22,083 integers different (4,467 by one, 41 by two).
 - The carrier in archive.zip decodes to 600 x 81 values, with a patch at pair 435 and nowhere
